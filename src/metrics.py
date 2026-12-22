@@ -41,3 +41,25 @@ def bootstrap_ci(y, probs, pred=None, groups=None, n_boot=2000, seed=0, metrics=
         for m in metrics:
             out[m].append(r[m])
     return {m: (float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5))) for m, v in out.items()}
+
+
+def brier(probs: np.ndarray, y: np.ndarray) -> float:
+    """Multi-class Brier score: mean over samples of sum_k (p_k - 1[y=k])^2 (0 = perfect, 2 = worst)."""
+    oh = np.eye(probs.shape[1])[y]
+    return float(((probs - oh) ** 2).sum(1).mean())
+
+
+def confusion(y, pred, k=5) -> np.ndarray:
+    cm = np.zeros((k, k), int)
+    np.add.at(cm, (y, pred), 1)
+    return cm
+
+
+def per_class_sens_spec(cm: np.ndarray):
+    out = []
+    for c in range(cm.shape[0]):
+        tp, fn = cm[c, c], cm[c].sum() - cm[c, c]
+        fp, tn = cm[:, c].sum() - tp, cm.sum() - cm[c].sum() - (cm[:, c].sum() - tp)
+        out.append(dict(cls=c, n=int(cm[c].sum()), sensitivity=tp / (tp + fn) if tp + fn else np.nan,
+                        specificity=tn / (tn + fp) if tn + fp else np.nan))
+    return out

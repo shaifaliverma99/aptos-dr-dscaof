@@ -66,12 +66,18 @@ class CrossAttention(nn.Module):
         self.nq, self.nkv = nn.LayerNorm(dim), nn.LayerNorm(dim)
         self.q, self.kv, self.o = nn.Linear(dim, dim), nn.Linear(dim, 2 * dim), nn.Linear(dim, dim)
         self.ln = nn.LayerNorm(dim)
+        self.store_attn, self.last_attn = False, None  # XAI only; off during training
 
     def forward(self, q_tok, kv_tok):
         B, Nq, D = q_tok.shape
         q = self.q(self.nq(q_tok)).view(B, Nq, self.h, -1).transpose(1, 2)
         k, v = self.kv(self.nkv(kv_tok)).view(B, -1, 2, self.h, D // self.h).permute(2, 0, 3, 1, 4)
-        a = F.scaled_dot_product_attention(q, k, v, dropout_p=self.drop if self.training else 0.0)
+        if self.store_attn:  # explicit softmax so the weights can be read out (same maths as SDPA)
+            w = torch.softmax((q @ k.transpose(-2, -1)) / (q.size(-1) ** 0.5), dim=-1)
+            self.last_attn = w.mean(1).detach()  # B, Nq, Nkv (head-averaged)
+            a = w @ v
+        else:
+            a = F.scaled_dot_product_attention(q, k, v, dropout_p=self.drop if self.training else 0.0)
         return self.ln(q_tok + self.o(a.transpose(1, 2).reshape(B, Nq, D)))
 
 
